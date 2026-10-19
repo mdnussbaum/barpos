@@ -146,6 +146,8 @@ final class InventoryVM: ObservableObject {
     private(set) var persistenceBlocked = false
     /// True when history.jsonl had lines this build could not read; the file must not be rewritten.
     private(set) var historyHasUnreadableLines = false
+    /// Products already logged this session as "could not deduct" (avoids flooding the audit log).
+    private var productsWarnedMissingConversion: Set<UUID> = []
 
     // MARK: - Init
     init() {
@@ -339,47 +341,21 @@ final class InventoryVM: ObservableObject {
             return
         }
 
-        // Calculate amount to deduct based on serving size
-        // If a variant is provided, use its size; otherwise use product's serving size
-        let servingSize: Decimal
-        if let variant = variant {
-            servingSize = variant.sizeOz
-            print("📏 Using variant size: \(variant.name) - \(variant.sizeOz) oz")
-        } else {
-            servingSize = products[index].servingSize ?? 1.0
-        }
-        
-        let servingsToDeduct = servingSize * quantity
-        
-        // Convert serving units to stock units if needed
-        let amountToDeduct: Decimal
-        let servingUnit = variant != nil ? UnitOfMeasure.oz : (products[index].servingUnit ?? products[index].unit)
-        
-        if servingUnit != products[index].unit {
-            // Special case: oz → keg uses the product's kegSizeOz
-            if servingUnit == .oz && products[index].unit == .keg,
-               let kegOz = products[index].kegSizeOz, kegOz > 0 {
-                amountToDeduct = servingsToDeduct / Decimal(kegOz)
-                print("🍺 Keg deduction: \(servingsToDeduct) oz ÷ \(kegOz) oz/keg = \(amountToDeduct) kegs")
-            } else if let conversionFactor = getConversionFactor(from: servingUnit, to: products[index].unit) {
-                // Need conversion (e.g., oz → liter)
-                amountToDeduct = servingsToDeduct * conversionFactor
-                print("🔄 Converting \(servingsToDeduct) \(servingUnit.displayName) × \(conversionFactor) = \(amountToDeduct) \(products[index].unit.displayName)")
-            } else {
-                print("⚠️ No conversion available from \(servingUnit.displayName) to \(products[index].unit.displayName)")
-                amountToDeduct = servingsToDeduct
-            }
-        } else {
-            // Same unit or no serving unit specified
-            amountToDeduct = servingsToDeduct
-        }
+        // Amount sold, in the serving unit (size variants are always in oz)
+        let item = products[index]
+        let servingUnit: UnitOfMeasure = variant != nil ? .oz : item.effectiveServingUnit
+        let servingAmount = (variant?.sizeOz ?? item.servingSize ?? 1) * quantity
 
-        // Deduct from stock
+        // Convert to the unit stock is counted in, using the product's one unit table.
+        // No valid conversion → deduct nothing and log it (never guess).
+        guard let factor = item.conversionFactor(from: servingUnit, to: item.stockUnit) else {
+            reportMissingConversion(item, from: servingUnit)
+            return
+        }
+        let amountToDeduct = servingAmount * factor
+
         let newStock = max(0, currentStock - amountToDeduct)
         products[index].stockQuantity = newStock
-
-        let variantInfo = variant != nil ? " (\(variant!.name))" : ""
-        print("📦 Inventory deducted: \(product.name)\(variantInfo) - \(servingsToDeduct) \(servingUnit.displayName) (New stock: \(newStock) \(products[index].unit.displayName))")
 
         // Mark as 86'd if stock hits zero
         if newStock == 0 && !products[index].is86d {
@@ -388,18 +364,23 @@ final class InventoryVM: ObservableObject {
         }
     }
 
-    // Helper function for unit conversion
-    private func getConversionFactor(from: UnitOfMeasure, to: UnitOfMeasure) -> Decimal? {
-        if from == to { return 1 }
-        
-        switch (from, to) {
-        case (.oz, .liter): return Decimal(1.0 / 33.814)  // 1 oz = 0.0295735 liters
-        case (.liter, .oz): return 33.814
-        case (.oz, .gallon): return Decimal(1.0 / 128.0)
-        case (.gallon, .oz): return 128
-        default: return nil
-        }
+    /// Logs (once per product per app session) that a sale could not be deducted from stock.
+    /// Shows up in Admin → Audit Log so the product's units can be fixed.
+    private func reportMissingConversion(_ product: Product, from servingUnit: UnitOfMeasure) {
+        guard !productsWarnedMissingConversion.contains(product.id) else { return }
+        productsWarnedMissingConversion.insert(product.id)
+        let stock = product.stockQuantity ?? 0
+        auditLog.insert(AuditLogEntry(
+            date: Date(),
+            productID: product.id,
+            productName: product.name,
+            oldQuantity: stock,
+            newQuantity: stock,
+            variance: 0,
+            reason: "NOT DEDUCTED: no conversion from \(servingUnit.displayName) to \(product.stockUnit.displayName). Fix this product's units in Admin → Products."
+        ), at: 0)
     }
+
     var currentShiftGross: Decimal {
         closedTabs.reduce(0) { $0 + $1.total }
     }
@@ -1048,17 +1029,6 @@ final class InventoryVM: ObservableObject {
         shiftRecords = s.shiftRecords ?? []
         if let activeID = activeTabID, tabs[activeID] == nil {
             activeTabID = nil
-        }
-
-        // Migration: liquor products with the old hardcoded 1.5oz pour → configured default
-        let targetPour = pricingRules.defaultLiquorServingSizeOz
-        products = products.map { p in
-            guard p.category == .liquor,
-                  let size = p.servingSize,
-                  size == 1.5 else { return p }
-            var updated = p
-            updated.servingSize = targetPour
-            return updated
         }
 
         print("✅ State applied successfully")

@@ -254,24 +254,27 @@ struct Product: Identifiable, Codable, Hashable {
 
     func suggestedPrice(using rules: PricingRules = PricingRules()) -> Decimal? {
         guard let cost = cost, cost > 0 else { return nil }
-        print("[suggestedPrice] product=\(name) category=\(category) liquorTargetCostRatio=\(rules.liquorTargetCostRatio)")
-        let increment = (rules.priceRoundingIncrement as NSDecimalNumber).doubleValue
         let costRatio = rules.costRatio(for: category, unit: unit)
 
         // Keg: subtract deposit, divide by total oz, multiply by serving size
         if unit == .keg, let kegOz = kegSizeOz, let servSize = servingSize, kegOz > 0, servSize > 0 {
             let adjustedCost = cost - rules.kegDepositAmount
             let costPerPint = (adjustedCost / Decimal(kegOz)) * servSize
-            let suggested = costPerPint / costRatio
-            let increments = ((suggested as NSDecimalNumber).doubleValue / increment).rounded(.up)
-            return Decimal(increments * increment)
+            return Product.roundUp(costPerPint / costRatio, toIncrement: rules.priceRoundingIncrement)
         }
 
         // All others: use costPerServing
         guard let costPerServ = costPerServing, costPerServ > 0 else { return nil }
-        let suggested = costPerServ / costRatio
-        let increments = ((suggested as NSDecimalNumber).doubleValue / increment).rounded(.up)
-        return Decimal(increments * increment)
+        return Product.roundUp(costPerServ / costRatio, toIncrement: rules.priceRoundingIncrement)
+    }
+
+    /// Rounds up to the next pricing increment (e.g. $0.50) using Decimal only — no Double.
+    static func roundUp(_ value: Decimal, toIncrement increment: Decimal) -> Decimal {
+        guard increment > 0 else { return value }
+        var steps = value / increment
+        var wholeSteps = Decimal()
+        NSDecimalRound(&wholeSteps, &steps, 0, .up)
+        return wholeSteps * increment
     }
 
     /// Convenience accessor using hardcoded defaults (for callers that haven't adopted PricingRules yet)
@@ -329,103 +332,69 @@ struct Product: Identifiable, Codable, Hashable {
         }
     
     var costPerServing: Decimal? {
-        print("🍺 [costPerServing] '\(name)' — cost=\(cost.map { "\($0)" } ?? "nil"), servingSize=\(servingSize.map { "\($0)" } ?? "nil"), servingUnit=\(servingUnit.map { $0.rawValue } ?? "nil"), unit=\(unit.rawValue), kegSizeOz=\(kegSizeOz.map { "\($0)" } ?? "nil")")
+        guard let cost = cost, cost.isFinite,
+              let servingSize = servingSize, servingSize > 0, servingSize.isFinite else { return nil }
 
-        guard let cost = cost, cost.isFinite else {
-            print("🍺 [costPerServing] → nil (cost is nil or not finite)")
-            return nil
-        }
-
-        guard let servingSize = servingSize,
-              servingSize > 0,
-              servingSize.isFinite else {
-            print("🍺 [costPerServing] → nil (servingSize is nil, zero, or not finite: \(servingSize.map { "\($0)" } ?? "nil"))")
-            return nil
-        }
-
-        // Keg: (cost ÷ kegSizeOz) × servingSize  e.g. $159.77 ÷ 1984oz × 16oz = $1.29/pint
-        if unit == .keg {
-            let totalOz = Decimal(kegSizeOz ?? 1984)
-            let result = (cost / totalOz) * servingSize
-            print("🍺 [costPerServing] → \(result) (keg path: cost \(cost) ÷ \(totalOz)oz × servingSize \(servingSize)oz)")
-            return result
-        }
-
-        // If serving unit matches stock unit, it's simple
-        if servingUnit == nil || servingUnit == unit {
-            let result = cost / servingSize
-            print("🍺 [costPerServing] → \(result) (same unit path: cost \(cost) ÷ servingSize \(servingSize))")
-            return result
-        }
-
-        // Convert: cost per stock unit → cost per serving unit → cost per serving
-        guard let conversionFactor = getConversionFactor(from: unit, to: servingUnit ?? unit) else {
-            print("🍺 [costPerServing] → nil (no conversion factor from \(unit.rawValue) to \(servingUnit?.rawValue ?? unit.rawValue))")
-            return nil
-        }
-
-        // Cost per serving unit
-        let costPerServingUnit = cost / conversionFactor
-
-        // Cost per individual serving
-        let result = costPerServingUnit / servingSize
-        print("🍺 [costPerServing] → \(result) (conversion path: cost \(cost) ÷ factor \(conversionFactor) = \(costPerServingUnit) per \(servingUnit?.rawValue ?? unit.rawValue), ÷ servingSize \(servingSize))")
-        return result
+        // Cost is per purchase unit (`unit`): cost per serving unit × serving size.
+        // (e.g. $20 liter → $20 ÷ 33.814 oz × 1.125 oz = $0.67 per pour)
+        guard let servingUnitsPerPurchaseUnit = conversionFactor(from: unit, to: effectiveServingUnit),
+              servingUnitsPerPurchaseUnit > 0 else { return nil }
+        return cost / servingUnitsPerPurchaseUnit * servingSize
     }
-        
-        private func convertedCostPerServing(baseCost: Decimal) -> Decimal? {
-            guard let servingSize = servingSize,
-                  let servingUnit = servingUnit else { return nil }
-            
-            // Handle common conversions
-            let conversionFactor = getConversionFactor(from: unit, to: servingUnit)
-            guard let factor = conversionFactor else { return nil }
-            
-            // Cost per base unit * conversion factor / serving size
-            return (baseCost * factor) / servingSize
-        }
-        
-        private func getConversionFactor(from: UnitOfMeasure, to: UnitOfMeasure) -> Decimal? {
-            // Same unit = 1
-            if from == to { return 1 }
-            
-            // Common conversions
-            switch (from, to) {
-            case (.gallon, .oz): return 128
-            case (.liter, .oz): return 33.814
-            case (.fifth, .oz): return 25.36     // 750ml bottle
-            case (.bottle, .oz): return 12       // Standard 12oz beer bottle
-            case (.case_, .bottle): return Decimal(caseSize ?? 24)  // bottles per case
-            case (.keg, .oz):
-                // Use the admin-selected keg size if available; fall back to half barrel
-                if let oz = kegSizeOz {
-                    print("🍺 [getConversionFactor] keg→oz using kegSizeOz=\(oz)")
-                    return Decimal(oz)
-                }
-                print("🍺 [getConversionFactor] keg→oz kegSizeOz is nil, using default 1984")
-                return 1984  // Default: half barrel
-            default: return nil
-            }
-        }
-        
-        var servingsPerUnit: Decimal? {
-            guard let servingSize = servingSize, servingSize > 0 else { return nil }
-            
-            if servingUnit == nil || servingUnit == unit {
-                return 1 / servingSize
-            }
-            
-            if let factor = getConversionFactor(from: unit, to: servingUnit ?? .each) {
-                return factor / servingSize
-            }
-            
-            return nil
-        }
-        var isLowStock: Bool {
-            guard let stock = stockQuantity, let par = parLevel else { return false }
-            return stock < par
+
+    // MARK: Units — the ONE conversion table (costing and inventory both use it)
+
+    /// The unit `stockQuantity` is counted in. Case products are counted by the bottle/can
+    /// (Receive Stock and the product editor already store them that way). Everything else
+    /// is counted in its own unit (liters, fifths, kegs, gallons, each, bottles).
+    var stockUnit: UnitOfMeasure {
+        unit == .case_ ? (servingUnit ?? .bottle) : unit
+    }
+
+    /// The unit one serving is measured in. Blank serving unit means "one of whatever stock is
+    /// counted in" — so a case product with no serving unit sells by the bottle, not the case.
+    var effectiveServingUnit: UnitOfMeasure {
+        servingUnit ?? stockUnit
+    }
+
+    /// Fluid ounces in one of `u`, for volume units. nil for count units (each/bottle/can/case).
+    func ozPerUnit(_ u: UnitOfMeasure) -> Decimal? {
+        switch u {
+        case .oz: return 1
+        case .liter: return 33.814
+        case .fifth: return 25.36
+        case .gallon: return 128
+        case .keg: return Decimal(kegSizeOz ?? 1984)   // half barrel if keg size not set
+        case .each, .bottle, .can, .case_: return nil
         }
     }
+
+    /// How many `to` are in one `from` for this product. nil = no valid conversion
+    /// (e.g. bottle → oz: a bottle has no fixed size — use Fifth/Liter for wine and liquor).
+    func conversionFactor(from: UnitOfMeasure, to: UnitOfMeasure) -> Decimal? {
+        if from == to { return 1 }
+        if let fromOz = ozPerUnit(from), let toOz = ozPerUnit(to), toOz > 0 {
+            return fromOz / toOz
+        }
+        let countUnits: Set<UnitOfMeasure> = [.each, .bottle, .can]
+        if countUnits.contains(from) && countUnits.contains(to) { return 1 }
+        let perCase = Decimal(max(1, caseSize ?? 24))
+        if from == .case_ && countUnits.contains(to) { return perCase }
+        if countUnits.contains(from) && to == .case_ { return 1 / perCase }
+        return nil
+    }
+
+    var servingsPerUnit: Decimal? {
+        guard let servingSize = servingSize, servingSize > 0,
+              let factor = conversionFactor(from: unit, to: effectiveServingUnit) else { return nil }
+        return factor / servingSize
+    }
+
+    var isLowStock: Bool {
+        guard let stock = stockQuantity, let par = parLevel else { return false }
+        return stock < par
+    }
+}
 
 // MARK: - Pricing Rules
 struct PricingRules: Codable, Equatable {

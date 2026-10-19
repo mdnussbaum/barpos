@@ -148,8 +148,19 @@ struct PrinterSettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Printer")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // The number pad has no return key, so give it a way to close
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                    to: nil, from: nil, for: nil)
+                }
+            }
+        }
         .alert(testResultTitle, isPresented: $showingTestResult) {
             Button("OK") { }
         } message: {

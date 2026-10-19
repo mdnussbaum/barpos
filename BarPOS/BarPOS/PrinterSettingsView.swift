@@ -13,6 +13,7 @@ struct PrinterSettingsView: View {
     @State private var testResultTitle = "Test Print"
     @State private var testResultMessage = ""
     @State private var showingPINPrompt = false
+    @State private var manualIP: String = ""
 
     var body: some View {
         Form {
@@ -52,6 +53,39 @@ struct PrinterSettingsView: View {
                 Text("Epson TM-M30II (Ethernet)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            // Connection
+            Section {
+                HStack {
+                    Text("Printer address")
+                    Spacer()
+                    TextField("192.168.1.76", text: $manualIP)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                }
+
+                Button {
+                    Task { await printer.connectManual(ip: manualIP) }
+                } label: {
+                    Label("Connect to This Address", systemImage: "cable.connector")
+                }
+                .disabled(manualIP.trimmingCharacters(in: .whitespaces).isEmpty || printer.isConnecting)
+
+                Button {
+                    Task {
+                        await printer.discoverAndConnect()
+                        manualIP = printer.knownIP
+                    }
+                } label: {
+                    Label("Find Printer on Network", systemImage: "magnifyingglass")
+                }
+                .disabled(printer.isConnecting)
+            } header: {
+                Text("Connection")
+            } footer: {
+                Text("Press the button on the back of the printer (near the network port) to print a status sheet showing its address. The last address that connected is remembered.")
             }
 
             // Actions
@@ -140,6 +174,7 @@ struct PrinterSettingsView: View {
             footerText = vm.printerSettings.footerText
             autoPrint = vm.printerSettings.autoPrintReceipts
             autoDrawer = vm.printerSettings.autoOpenDrawer
+            manualIP = printer.knownIP
         }
     }
 }

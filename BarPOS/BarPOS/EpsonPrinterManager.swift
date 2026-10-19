@@ -18,7 +18,12 @@ class EpsonPrinterManager: ObservableObject {
     private var target: String = ""
     @Published private(set) var isConnecting: Bool = false
     private var isDiscovering = false
-    private let knownIP = "192.168.1.76"
+    private static let savedTargetKey = "printerIP"
+    /// Last printer address that connected (IP, or MAC from discovery), or one typed in
+    /// Printer Settings. Falls back to the original static IP.
+    var knownIP: String {
+        UserDefaults.standard.string(forKey: Self.savedTargetKey) ?? "192.168.1.76"
+    }
     private let sdkQueue = DispatchQueue(label: "com.barpos.epson.sdk", qos: .userInitiated)
 
     private func runOnSDKQueue<T>(_ work: @escaping () -> T) async -> T {
@@ -89,7 +94,8 @@ class EpsonPrinterManager: ObservableObject {
         print("Starting Epson network printer discovery...")
         let found = await discoverPrinters(timeout: 5)
         if let first = found.first {
-            let target = first.target.contains(".") ? first.target : "TCP:\(knownIP)"
+            // Use exactly what discovery found (IP or MAC form) — never fall back to the old IP.
+            let target = first.target
             print("Found: \(first.name) at \(target)")
             await connectPrinter(target: target)
         } else {
@@ -111,8 +117,13 @@ class EpsonPrinterManager: ObservableObject {
         }
         lastStatusMessage = "Connecting to printer..."
         lastErrorMessage = nil
-        self.target = target
         let p = printer
+        if isConnected || !self.target.isEmpty {
+            // Connecting while already connected fails in the Epson SDK — drop the old link first.
+            _ = await runOnSDKQueue { p.disconnect() }
+            isConnected = false
+        }
+        self.target = target
         let result = await runOnSDKQueue { p.connect(target, timeout: 3000) }
         if result == EPOS2_SUCCESS.rawValue {
             isConnected = true
@@ -120,6 +131,7 @@ class EpsonPrinterManager: ObservableObject {
             lastErrorMessage = nil
             printerIP = target.replacingOccurrences(of: "TCP:", with: "")
             printerName = "Epson TM-M30II (\(printerIP))"
+            UserDefaults.standard.set(printerIP, forKey: Self.savedTargetKey)
             print("Connected to Epson printer at \(target)")
         } else {
             isConnected = false
@@ -130,7 +142,22 @@ class EpsonPrinterManager: ObservableObject {
     }
 
     func connectManual(ip: String) async {
-        await connectPrinter(target: "TCP:\(ip)")
+        let trimmed = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        await connectPrinter(target: "TCP:\(trimmed)")
+    }
+
+    /// Sends the command buffer. If the link went stale (printer power-cycled, network blip),
+    /// reconnects once and sends again before reporting failure.
+    private func sendBufferWithRetry() async -> Int32 {
+        guard let p = printer else { return EPOS2_ERR_CONNECT.rawValue }
+        let first = await runOnSDKQueue { p.sendData(Int(EPOS2_PARAM_DEFAULT)) }
+        if first == EPOS2_SUCCESS.rawValue { return first }
+        print("Epson send failed (\(first)) — reconnecting and retrying once")
+        isConnected = false
+        await connectPrinter(target: target.isEmpty ? "TCP:\(knownIP)" : target)
+        guard isConnected else { return first }
+        return await runOnSDKQueue { p.sendData(Int(EPOS2_PARAM_DEFAULT)) }
     }
 
     func disconnectPrinter() {
@@ -182,26 +209,9 @@ class EpsonPrinterManager: ObservableObject {
         printer.addFeedLine(1)
     }
 
-    private func padLine(_ label: String, _ value: String) -> String {
-        let width = 32
-        let spaces = max(1, width - label.count - value.count)
-        return "\(label)\(String(repeating: " ", count: spaces))\(value)\n"
-    }
-
-    func printReceipt(_ content: EpsonReceiptContent) async throws {
-        guard let printer else {
-            isConnected = false
-            lastStatusMessage = "Receipt print failed"
-            lastErrorMessage = "The sale was saved, but the receipt did not print. Epson printer support is unavailable. POS can still run."
-            throw PrinterError.notConnected
-        }
-        await ensureConnected()
-        guard isConnected else {
-            lastStatusMessage = "Receipt print failed"
-            lastErrorMessage = "The sale was saved, but the receipt did not print. POS can still run."
-            throw PrinterError.notConnected
-        }
-
+    /// The one customer-receipt layout, used by both "print" and "print + open drawer".
+    private func addReceiptLayout(_ content: EpsonReceiptContent) {
+        guard let printer else { return }
         printer.clearCommandBuffer()
         printer.addTextLang(EPOS2_LANG_EN.rawValue)
 
@@ -262,9 +272,31 @@ class EpsonPrinterManager: ObservableObject {
         printer.addText("================================\n")
         printer.addFeedLine(4)
         printer.addCut(EPOS2_CUT_FEED.rawValue)
+    }
 
-        let p = printer
-        let sendResult = await runOnSDKQueue { p.sendData(Int(EPOS2_PARAM_DEFAULT)) }
+    private func padLine(_ label: String, _ value: String) -> String {
+        let width = 32
+        let spaces = max(1, width - label.count - value.count)
+        return "\(label)\(String(repeating: " ", count: spaces))\(value)\n"
+    }
+
+    func printReceipt(_ content: EpsonReceiptContent) async throws {
+        guard let printer else {
+            isConnected = false
+            lastStatusMessage = "Receipt print failed"
+            lastErrorMessage = "The sale was saved, but the receipt did not print. Epson printer support is unavailable. POS can still run."
+            throw PrinterError.notConnected
+        }
+        await ensureConnected()
+        guard isConnected else {
+            lastStatusMessage = "Receipt print failed"
+            lastErrorMessage = "The sale was saved, but the receipt did not print. POS can still run."
+            throw PrinterError.notConnected
+        }
+
+        addReceiptLayout(content)
+
+        let sendResult = await sendBufferWithRetry()
         printer.clearCommandBuffer()
 
         if sendResult != EPOS2_SUCCESS.rawValue {
@@ -295,8 +327,7 @@ class EpsonPrinterManager: ObservableObject {
         printer.clearCommandBuffer()
         printer.addPulse(EPOS2_DRAWER_2PIN.rawValue, time: EPOS2_PULSE_100.rawValue)
 
-        let p = printer
-        let sendResult = await runOnSDKQueue { p.sendData(Int(EPOS2_PARAM_DEFAULT)) }
+        let sendResult = await sendBufferWithRetry()
         printer.clearCommandBuffer()
 
         if sendResult != EPOS2_SUCCESS.rawValue {
@@ -326,70 +357,10 @@ class EpsonPrinterManager: ObservableObject {
             throw PrinterError.notConnected
         }
 
-        printer.clearCommandBuffer()
-        printer.addTextLang(EPOS2_LANG_EN.rawValue)
-
-        addLogoToBuffer()
-
-        printer.addTextAlign(EPOS2_ALIGN_CENTER.rawValue)
-        printer.addTextSize(2, height: 2)
-        printer.addText("PARMA CAFE\n")
-        printer.addTextSize(1, height: 1)
-        printer.addText("5780 Ridge Rd., Parma, OH 44129\n")
-        printer.addFeedLine(1)
-
-        printer.addTextAlign(EPOS2_ALIGN_LEFT.rawValue)
-        printer.addText("================================\n")
-
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "MMM dd, yyyy  h:mm a"
-        printer.addText("Date:   \(dateFormatter.string(from: Date()))\n")
-        printer.addText("Server: \(content.bartenderName ?? "Staff")\n")
-        printer.addText("Tab:    \(content.tabName)\n")
-        printer.addText("================================\n")
-        printer.addFeedLine(1)
-
-        printer.addTextAlign(EPOS2_ALIGN_LEFT.rawValue)
-        for line in content.lines {
-            let qty = "\(line.quantity)x"
-            let price = line.price
-            let maxNameWidth = 32 - qty.count - price.count - 2
-            let name = String(line.itemName.prefix(maxNameWidth))
-            let spaces = max(1, 32 - qty.count - name.count - price.count)
-            printer.addText("\(qty) \(name)\(String(repeating: " ", count: spaces))\(price)\n")
-        }
-        printer.addFeedLine(1)
-
-        printer.addText("--------------------------------\n")
-        if content.showTax {
-            printer.addText(padLine("Subtotal:", content.subtotal))
-            printer.addText(padLine("Tax:", content.tax))
-        }
-        printer.addText("================================\n")
-        printer.addTextStyle(EPOS2_FALSE, ul: EPOS2_FALSE, em: EPOS2_TRUE, color: EPOS2_PARAM_DEFAULT)
-        printer.addText(padLine("TOTAL:", content.total))
-        printer.addTextStyle(EPOS2_FALSE, ul: EPOS2_FALSE, em: EPOS2_FALSE, color: EPOS2_PARAM_DEFAULT)
-        printer.addFeedLine(1)
-
-        printer.addText(padLine("Payment:", content.paymentMethod))
-        if content.cashTendered != "$0.00" && !content.cashTendered.isEmpty {
-            printer.addText(padLine("Cash Tendered:", content.cashTendered))
-            printer.addText(padLine("Change Due:", content.changeDue))
-        }
-        printer.addFeedLine(1)
-
-        printer.addTextAlign(EPOS2_ALIGN_CENTER.rawValue)
-        printer.addText("--------------------------------\n")
-        printer.addText("We thank you for your patronage\n")
-        printer.addText("and look forward to serving\n")
-        printer.addText("you again soon!\n")
-        printer.addText("================================\n")
-        printer.addFeedLine(4)
-        printer.addCut(EPOS2_CUT_FEED.rawValue)
+        addReceiptLayout(content)
         printer.addPulse(EPOS2_DRAWER_2PIN.rawValue, time: EPOS2_PULSE_100.rawValue)
 
-        let p = printer
-        let sendResult = await runOnSDKQueue { p.sendData(Int(EPOS2_PARAM_DEFAULT)) }
+        let sendResult = await sendBufferWithRetry()
         printer.clearCommandBuffer()
 
         if sendResult != EPOS2_SUCCESS.rawValue {
@@ -426,8 +397,7 @@ class EpsonPrinterManager: ObservableObject {
 
         printer.addCut(EPOS2_CUT_FEED.rawValue)
 
-        let p = printer
-        let sendResult = await runOnSDKQueue { p.sendData(Int(EPOS2_PARAM_DEFAULT)) }
+        let sendResult = await sendBufferWithRetry()
         printer.clearCommandBuffer()
 
         if sendResult != EPOS2_SUCCESS.rawValue {
@@ -513,6 +483,8 @@ class EpsonPrinterManager: ObservableObject {
     @Published var isConnected: Bool = false
     @Published var printerName: String = "Epson SDK Missing"
     @Published var printerIP: String = ""
+    @Published private(set) var isConnecting: Bool = false
+    var knownIP: String { "" }
     @Published var lastStatusMessage: String = "Epson SDK unavailable"
     @Published var lastErrorMessage: String? = "Printer support is unavailable. POS can still run, but receipts will not print."
 

@@ -18,6 +18,14 @@ final class InventoryVM: ObservableObject {
     // MARK: - Auto-lock timeout (minutes, 1–15)
     @Published var autoLockTimeout: Int = 5 { didSet { saveState() } }
 
+    // MARK: - Business day start (sales before this hour count toward the previous day)
+    @Published var businessDayStartHour: Int = 5 {
+        didSet {
+            BusinessDay.startHour = businessDayStartHour
+            saveState()
+        }
+    }
+
     // MARK: - Sales tax rate (e.g. 0.08 == 8%)
     @Published var taxRate: Decimal = 0.08 { didSet { saveState() } }
 
@@ -164,6 +172,7 @@ final class InventoryVM: ObservableObject {
     // MARK: - Init
     init() {
         loadState()
+        BusinessDay.startHour = businessDayStartHour
         ChipType.applyOverrides(chipPriceOverrides)
         ensureDefaultBartenders()
 
@@ -940,6 +949,7 @@ final class InventoryVM: ObservableObject {
         var closedTabs: [CloseResult]?
         var shiftRecords: [ShiftRecord]?
         var taxRate: Decimal?
+        var businessDayStartHour: Int?
     }
     
     private var stateURL: URL { Persistence.fileURL("state.json") }
@@ -1045,7 +1055,8 @@ final class InventoryVM: ObservableObject {
             currentShift: currentShift,
             closedTabs: closedTabs,
             shiftRecords: nil,               // → shiftRecords.json
-            taxRate: taxRate
+            taxRate: taxRate,
+            businessDayStartHour: businessDayStartHour
         )
         saveQueue.async { [stateURL] in
             do {
@@ -1083,6 +1094,7 @@ final class InventoryVM: ObservableObject {
         colorScheme = s.colorScheme ?? "system"
         autoLockTimeout = s.autoLockTimeout ?? 5
         taxRate = s.taxRate ?? 0.08
+        businessDayStartHour = s.businessDayStartHour ?? 5
         pricingRules = s.pricingRules ?? PricingRules()
 
         tabs = s.tabs ?? [:]
@@ -1175,7 +1187,8 @@ final class InventoryVM: ObservableObject {
             currentShift: currentShift,
             closedTabs: closedTabs,
             shiftRecords: shiftRecords,
-            taxRate: taxRate
+            taxRate: taxRate,
+            businessDayStartHour: businessDayStartHour
         )
         let url = Persistence.fileURL("backup-latest.json")
         do {

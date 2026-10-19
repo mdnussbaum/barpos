@@ -30,8 +30,8 @@ struct AnalyticsView: View {
     }
     
     private var filteredTickets: [CloseResult] {
-        let start = Calendar.current.startOfDay(for: startDate)
-        let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: endDate)) ?? Date()
+        let start = BusinessDay.start(of: startDate)
+        let end = BusinessDay.end(of: endDate)
         
         return vm.allClosedTabs.filter { ticket in
             ticket.closedAt >= start && ticket.closedAt < end
@@ -39,8 +39,8 @@ struct AnalyticsView: View {
     }
     
     private var filteredReports: [ShiftReport] {
-        let start = Calendar.current.startOfDay(for: startDate)
-        let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: endDate)) ?? Date()
+        let start = BusinessDay.start(of: startDate)
+        let end = BusinessDay.end(of: endDate)
         
         return vm.shiftReports.filter { report in
             report.endedAt >= start && report.endedAt < end

@@ -25,7 +25,7 @@ struct AnalyticsEngine {
         var stats: [Int: (sales: Decimal, count: Int)] = [:]
         
         for ticket in tickets {
-            let weekday = calendar.component(.weekday, from: ticket.closedAt)
+            let weekday = calendar.component(.weekday, from: BusinessDay.day(for: ticket.closedAt))
             stats[weekday, default: (0, 0)].sales += ticket.total
             stats[weekday, default: (0, 0)].count += 1
         }
@@ -71,11 +71,10 @@ struct AnalyticsEngine {
     }
     
     func dailyTrends() -> [DailyTrend] {
-        let calendar = Calendar.current
         var stats: [Date: (sales: Decimal, count: Int)] = [:]
         
         for ticket in tickets {
-            let day = calendar.startOfDay(for: ticket.closedAt)
+            let day = BusinessDay.day(for: ticket.closedAt)
             stats[day, default: (0, 0)].sales += ticket.total
             stats[day, default: (0, 0)].count += 1
         }

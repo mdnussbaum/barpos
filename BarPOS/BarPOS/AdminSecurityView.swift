@@ -67,6 +67,20 @@ struct AdminSecurityView: View {
                     .font(.footnote)
             }
 
+            // MARK: - Business Day
+            Section {
+                Stepper(
+                    "Day ends at \(vm.businessDayStartHour):00 AM",
+                    value: $vm.businessDayStartHour,
+                    in: 0...11
+                )
+            } header: {
+                Text("Business Day")
+            } footer: {
+                Text("Sales before \(vm.businessDayStartHour):00 AM count toward the previous day in History and Reports.")
+                    .font(.footnote)
+            }
+
             // MARK: - Sales Tax
             Section {
                 HStack {

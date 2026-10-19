@@ -15,10 +15,9 @@ struct AdminReportsView: View {
 
     // MARK: - Filtered data
     private var filteredReports: [ShiftReport] {
-        // Normalize bounds to full days
-        let start = Calendar.current.startOfDay(for: min(fromDate, toDate))
-        let endDay = Calendar.current.startOfDay(for: max(fromDate, toDate))
-        let end = Calendar.current.date(byAdding: DateComponents(day: 1, second: -1), to: endDay) ?? Date()
+        // Normalize bounds to full business days (a night runs until the day-start hour)
+        let start = BusinessDay.start(of: min(fromDate, toDate))
+        let end = BusinessDay.end(of: max(fromDate, toDate)).addingTimeInterval(-1)
 
         return vm.shiftReports
             .filter { rep in
@@ -326,10 +325,9 @@ struct AdminReportsView: View {
     }
     
     private func generateDayReport() {
-            // Group shifts by calendar day
-            let calendar = Calendar.current
+            // Group shifts by business day
             let grouped = Dictionary(grouping: filteredReports) { report in
-                calendar.startOfDay(for: report.endedAt)
+                BusinessDay.day(for: report.endedAt)
             }
             
             let dayReport: DayReport

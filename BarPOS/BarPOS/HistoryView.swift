@@ -254,9 +254,8 @@ struct HistoryView: View {
             return false
         }
 
-        let cal = Calendar.current
         let dict = Dictionary(grouping: mine) { (res: CloseResult) -> Date in
-            cal.startOfDay(for: res.closedAt)
+            BusinessDay.day(for: res.closedAt)
         }
 
         return dict.keys.sorted(by: >).map { day in
@@ -265,15 +264,14 @@ struct HistoryView: View {
     }
 
     private func reportForMyDay(_ day: Date) -> ShiftReport? {
-        let cal = Calendar.current
         if let me = vm.currentBartenderID {
             return vm.shiftReports.first { rep in
-                rep.bartenderID == me && cal.isDate(rep.endedAt, inSameDayAs: day)
+                rep.bartenderID == me && BusinessDay.day(for: rep.endedAt) == day
             }
         }
         if let myName = vm.currentBartenderName {
             return vm.shiftReports.first { rep in
-                rep.bartenderName == myName && cal.isDate(rep.endedAt, inSameDayAs: day)
+                rep.bartenderName == myName && BusinessDay.day(for: rep.endedAt) == day
             }
         }
         return nil
@@ -283,9 +281,8 @@ struct HistoryView: View {
 
     // Group ALL tickets by day
     private func groupAllTicketsByDay() -> [DayGroup] {
-        let cal = Calendar.current
         let dict = Dictionary(grouping: vm.allClosedTabs) { (res: CloseResult) -> Date in
-            cal.startOfDay(for: res.closedAt)
+            BusinessDay.day(for: res.closedAt)
         }
         return dict.keys.sorted(by: >).map { day in
             DayGroup(day: day, tickets: dict[day] ?? [])
@@ -294,9 +291,8 @@ struct HistoryView: View {
 
     // All shift reports (any bartender) occurring on `day`
     private func reportsForDay(_ day: Date) -> [ShiftReport] {
-        let cal = Calendar.current
         return vm.shiftReports.filter { rep in
-            cal.isDate(rep.endedAt, inSameDayAs: day)
+            BusinessDay.day(for: rep.endedAt) == day
         }
     }
 }

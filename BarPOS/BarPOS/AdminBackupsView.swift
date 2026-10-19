@@ -12,6 +12,7 @@ struct AdminBackupsView: View {
     
     @State private var showingExporter = false
     @State private var exportURL: URL?
+    @State private var autoBackupRefresh = false
     @State private var showingImporter = false
     @State private var importStatus: String?
     
@@ -37,6 +38,33 @@ struct AdminBackupsView: View {
                 Text("Export")
             }
             
+            // MARK: - Automatic
+            Section {
+                if let last = vm.lastAutoBackupAt {
+                    Label("Last automatic backup: \(last.formatted(date: .abbreviated, time: .shortened))",
+                          systemImage: "checkmark.icloud")
+                } else {
+                    Label("No automatic backup yet", systemImage: "icloud.slash")
+                        .foregroundStyle(.orange)
+                }
+                if let err = vm.lastAutoBackupError {
+                    Text(err)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+                Button {
+                    vm.autoBackupToICloud()
+                    autoBackupRefresh.toggle()
+                } label: {
+                    Label("Back Up to iCloud Now", systemImage: "icloud.and.arrow.up")
+                }
+                .id(autoBackupRefresh)
+            } header: {
+                Text("Automatic")
+            } footer: {
+                Text("A full backup is saved to iCloud Drive → BarPOS Reports → Auto Backups every time a shift is closed. The newest 90 are kept.")
+            }
+
             // MARK: - Import
             Section {
                 Button {

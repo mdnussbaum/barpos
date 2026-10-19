@@ -622,6 +622,7 @@ final class InventoryVM: ObservableObject {
             activeTabID = nil
 
             flushSave()
+            autoBackupToICloud()
             return true
         }
 
@@ -697,6 +698,7 @@ final class InventoryVM: ObservableObject {
                         }
 
                         flushSave()
+                        autoBackupToICloud()
                         return true
                     }
     // MARK: - Chips by type
@@ -1121,16 +1123,69 @@ final class InventoryVM: ObservableObject {
             shiftRecords: shiftRecords,
             taxRate: taxRate
         )
-        let url = Persistence.fileURL("backup-\(Int(Date().timeIntervalSince1970)).json")
+        let url = Persistence.fileURL("backup-latest.json")
         do {
             try Persistence.saveJSON(snap, to: url)
+            // Remove old timestamped copies that piled up in the app's private folder.
+            let dir = url.deletingLastPathComponent()
+            let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.lastPathComponent.hasPrefix("backup-")
+                && file.lastPathComponent != "backup-latest.json" {
+                try? FileManager.default.removeItem(at: file)
+            }
             return url
         } catch {
             print("⚠️ exportBackup error:", error)
             return nil
         }
     }
-    
+
+    // MARK: - Automatic backup (runs at every shift close)
+    @Published var lastAutoBackupError: String? = nil
+
+    var lastAutoBackupAt: Date? {
+        UserDefaults.standard.object(forKey: "lastAutoBackupAt") as? Date
+    }
+
+    /// Copies a full backup to iCloud Drive → BarPOS Reports → Auto Backups. Keeps the newest 90.
+    @discardableResult
+    func autoBackupToICloud() -> Bool {
+        guard let iCloudFolder = FileManagerHelper.iCloudDocumentsURL else {
+            lastAutoBackupError = "iCloud is not available on this iPad, so the automatic backup did not run."
+            return false
+        }
+        guard let localCopy = exportBackup() else {
+            lastAutoBackupError = "The automatic backup file could not be created."
+            return false
+        }
+        let folder = iCloudFolder.appendingPathComponent("Auto Backups", isDirectory: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd_HHmm"
+        let destination = folder.appendingPathComponent("backup_\(formatter.string(from: Date())).json")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: localCopy, to: destination)
+        } catch {
+            lastAutoBackupError = "Automatic backup failed: \(error.localizedDescription)"
+            return false
+        }
+        lastAutoBackupError = nil
+        UserDefaults.standard.set(Date(), forKey: "lastAutoBackupAt")
+
+        let existing = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+        let autoBackups = existing
+            .filter { $0.lastPathComponent.hasPrefix("backup_") }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+        for old in autoBackups.dropFirst(90) {
+            try? FileManager.default.removeItem(at: old)
+        }
+        return true
+    }
+
     @discardableResult
     func checkAndApplyCloudProductImport() async -> String? {
         guard let url = FileManagerHelper.pendingImportURL,

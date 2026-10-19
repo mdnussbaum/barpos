@@ -93,16 +93,19 @@ struct AppShell: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Any tap while unlocked counts as activity for the auto-lock timer.
-                .simultaneousGesture(TapGesture().onEnded {
-                    if vm.isAdminUnlocked { resetAutoLockTimer() }
-                })
             }
             .animation(.easeInOut(duration: 0.2), value: showingLockWarning)
             .navigationTitle(section == .admin ? section.title : "")
         }
         .onAppear {
             vm.ensureAtLeastOneTab()
+        }
+        // Any change made while Admin is unlocked (editing a product, a setting) counts as
+        // activity for auto-lock. (A tap gesture here blocked every button in Admin.)
+        .onReceive(vm.objectWillChange) { _ in
+            guard vm.isAdminUnlocked else { return }
+            lastActivityDate = Date()
+            if showingLockWarning { showingLockWarning = false }
         }
         .onChange(of: vm.isAdminUnlocked) { _, isUnlocked in
             if isUnlocked {

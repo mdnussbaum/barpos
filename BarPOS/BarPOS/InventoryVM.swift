@@ -99,10 +99,11 @@ final class InventoryVM: ObservableObject {
     @Published var products: [Product] = [] { didSet { saveState() } }
     
     // MARK: - Audit Log
-    @Published var auditLog: [AuditLogEntry] = [] { didSet { saveState() } }
+    // Large logs are saved to their own files (not state.json, which is rewritten on every tap).
+    @Published var auditLog: [AuditLogEntry] = [] { didSet { saveSideFile(auditLog, "auditLog.json") } }
     
     // MARK: - Void Log
-    @Published var voidLog: [VoidRecord] = [] { didSet { saveState() } }
+    @Published var voidLog: [VoidRecord] = [] { didSet { saveSideFile(voidLog, "voidLog.json") } }
     
     // MARK: - Unsettled tabs helpers
     var unsettledTabs: [TabTicket] {
@@ -132,8 +133,8 @@ final class InventoryVM: ObservableObject {
     
     // MARK: - Shift state & reports
     @Published var currentShift: ShiftRecord? = nil { didSet { saveState() } }
-    @Published var shiftRecords: [ShiftRecord] = [] { didSet { saveState() } }
-    @Published var shiftReports: [ShiftReport] = [] { didSet { saveState() } }
+    @Published var shiftRecords: [ShiftRecord] = [] { didSet { saveSideFile(shiftRecords, "shiftRecords.json") } }
+    @Published var shiftReports: [ShiftReport] = [] { didSet { saveSideFile(shiftReports, "shiftReports.json") } }
     
     // Drives sheets
     @Published var lastCloseResult: CloseResult? = nil
@@ -146,6 +147,8 @@ final class InventoryVM: ObservableObject {
     private(set) var persistenceBlocked = false
     /// True when history.jsonl had lines this build could not read; the file must not be rewritten.
     private(set) var historyHasUnreadableLines = false
+    /// Off while loading so side files are never overwritten by half-loaded values.
+    private var sideFileWritesEnabled = false
     /// Products already logged this session as "could not deduct" (avoids flooding the audit log).
     private var productsWarnedMissingConversion: Set<UUID> = []
 
@@ -952,6 +955,39 @@ final class InventoryVM: ObservableObject {
             }
     }
 
+    // MARK: - Side files (big logs kept out of state.json)
+    private static let sideFileNames = ["shiftReports.json", "shiftRecords.json", "auditLog.json", "voidLog.json"]
+
+    private func saveSideFile<T: Encodable>(_ value: T, _ name: String) {
+        guard sideFileWritesEnabled, !persistenceBlocked else { return }
+        let url = Persistence.fileURL(name)
+        saveQueue.async {
+            do { try Persistence.saveJSON(value, to: url) }
+            catch { print("⚠️ \(name) save error:", error) }
+        }
+    }
+
+    private func saveAllSideFiles() {
+        saveSideFile(shiftReports, "shiftReports.json")
+        saveSideFile(shiftRecords, "shiftRecords.json")
+        saveSideFile(auditLog, "auditLog.json")
+        saveSideFile(voidLog, "voidLog.json")
+    }
+
+    /// nil if the file doesn't exist. If it exists but can't be read, saving is paused.
+    private func loadSideFile<T: Decodable>(_ name: String, as type: T.Type) -> T? {
+        let url = Persistence.fileURL(name)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        do {
+            return try Persistence.loadJSON(from: url, as: T.self)
+        } catch {
+            print("⚠️ \(name) load error:", error)
+            persistenceBlocked = true
+            storageLoadError = "\(name) could not be read, so saving is paused and nothing was overwritten. Restore a backup in Admin → Backups before using the register."
+            return nil
+        }
+    }
+
     /// Rewrites history.jsonl from allClosedTabs (oldest first).
     /// Refuses when the file had unreadable lines, unless `force` (backup restore) —
     /// in that case `fallbackAppend` (the new record) is appended so it is still saved.
@@ -991,14 +1027,14 @@ final class InventoryVM: ObservableObject {
             chipPriceOverrides: chipPriceOverrides,
             bartenders: bartenders,
             allClosedTabs: [],
-            shiftReports: shiftReports,
+            shiftReports: [],                // → shiftReports.json
             productOrderByBartender: productOrderByBartender,
             defaultProductOrdering: defaultProductOrdering,
             customCocktails: customCocktails,
             printerSettings: printerSettings,
             happyHourConfig: happyHourConfig,
-            auditLog: auditLog,
-            voidLog: voidLog,
+            auditLog: nil,                   // → auditLog.json
+            voidLog: nil,                    // → voidLog.json
             colorScheme: colorScheme,
             autoLockTimeout: autoLockTimeout,
             pricingRules: pricingRules,
@@ -1008,7 +1044,7 @@ final class InventoryVM: ObservableObject {
             nextTabSequence: nextTabSequence,
             currentShift: currentShift,
             closedTabs: closedTabs,
-            shiftRecords: shiftRecords,
+            shiftRecords: nil,               // → shiftRecords.json
             taxRate: taxRate
         )
         saveQueue.async { [stateURL] in
@@ -1091,6 +1127,20 @@ final class InventoryVM: ObservableObject {
             // Legacy: history only existed inside state.json — move it to history.jsonl.
             rewriteHistoryFile()
         }
+
+        // Big logs live in their own files. On the first launch after this update they
+        // don't exist yet, so the values just loaded from state.json are written out.
+        guard !persistenceBlocked else { return }
+        let firstRunAfterUpdate = Self.sideFileNames.allSatisfy {
+            !FileManager.default.fileExists(atPath: Persistence.fileURL($0).path)
+        }
+        if let v = loadSideFile("shiftReports.json", as: [ShiftReport].self) { shiftReports = v }
+        if let v = loadSideFile("shiftRecords.json", as: [ShiftRecord].self) { shiftRecords = v }
+        if let v = loadSideFile("auditLog.json", as: [AuditLogEntry].self) { auditLog = v }
+        if let v = loadSideFile("voidLog.json", as: [VoidRecord].self) { voidLog = v }
+        guard !persistenceBlocked else { return }
+        sideFileWritesEnabled = true
+        if firstRunAfterUpdate { saveAllSideFiles() }
     }
     
     @discardableResult
@@ -1268,7 +1318,9 @@ final class InventoryVM: ObservableObject {
             persistenceBlocked = false
             storageLoadError = nil
             historyHasUnreadableLines = false
+            sideFileWritesEnabled = true
             rewriteHistoryFile(force: true)
+            saveAllSideFiles()
             saveState()
             return true
         } catch {

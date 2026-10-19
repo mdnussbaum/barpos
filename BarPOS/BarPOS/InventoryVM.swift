@@ -7,7 +7,8 @@ import Combine
 final class InventoryVM: ObservableObject {
     
     // MARK: - Admin lock / Settings
-    @Published var isAdminUnlocked: Bool = false { didSet { saveState() } }
+    /// Never saved: admin always starts locked after a relaunch.
+    @Published var isAdminUnlocked: Bool = false
     @Published var managerPIN: String = "0420"   { didSet { saveState() } }
     
     // MARK: - Display
@@ -172,6 +173,11 @@ final class InventoryVM: ObservableObject {
         return ok
     }
     func lockAdmin() { isAdminUnlocked = false }
+
+    /// Checks the manager PIN without unlocking Admin (for one-off actions like opening the drawer).
+    func verifyManagerPIN(_ pin: String) -> Bool {
+        pin == managerPIN
+    }
     
     // MARK: - Payment selection clamp
     func clampedPaymentSelection(_ selection: Binding<PaymentMethod>) -> Binding<PaymentMethod> {
@@ -967,7 +973,7 @@ final class InventoryVM: ObservableObject {
         let snapshot = PersistedState(
             products: products,
             managerPIN: managerPIN,
-            isAdminUnlocked: isAdminUnlocked,
+            isAdminUnlocked: false,
             enabledPaymentMethods: enabledPaymentMethods,
             defaultPaymentMethod: defaultPaymentMethod,
             chipValue: chipValue,
@@ -1007,7 +1013,7 @@ final class InventoryVM: ObservableObject {
     
     func applyState(_ s: PersistedState) {
         managerPIN = s.managerPIN
-        isAdminUnlocked = s.isAdminUnlocked
+        isAdminUnlocked = false
         enabledPaymentMethods = s.enabledPaymentMethods
         defaultPaymentMethod = s.defaultPaymentMethod
 
@@ -1094,7 +1100,7 @@ final class InventoryVM: ObservableObject {
         let snap = PersistedState(
             products: products,
             managerPIN: managerPIN,
-            isAdminUnlocked: isAdminUnlocked,
+            isAdminUnlocked: false,
             enabledPaymentMethods: enabledPaymentMethods,
             defaultPaymentMethod: defaultPaymentMethod,
             chipValue: chipValue,

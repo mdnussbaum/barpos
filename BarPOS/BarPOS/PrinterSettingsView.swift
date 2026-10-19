@@ -161,7 +161,7 @@ private struct AdminPINPrompt: View {
                     .font(.headline)
 
                 AdminPINPadView(pin: $pin, errorMessage: errorMessage) {
-                    if vm.unlockAdmin(with: pin) {
+                    if vm.verifyManagerPIN(pin) {
                         onUnlock()
                         dismiss()
                     } else {

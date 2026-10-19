@@ -11,6 +11,7 @@ import SwiftUI
 struct BarPOSApp: App {
     @StateObject private var vm = InventoryVM()
     @State private var cloudImportMessage: String? = nil
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -46,6 +47,12 @@ struct BarPOSApp: App {
                                 cloudImportMessage = nil
                             }
                         }
+                    }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    // Leaving the app (home button, app switcher, sleep) locks Admin.
+                    if phase == .background {
+                        vm.lockAdmin()
                     }
                 }
                 .onAppear {

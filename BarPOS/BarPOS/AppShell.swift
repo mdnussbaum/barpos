@@ -48,7 +48,7 @@ struct AppShell: View {
                 }
 
                 // Auto-lock warning banner
-                if showingLockWarning && section == .admin && vm.isAdminUnlocked {
+                if showingLockWarning && vm.isAdminUnlocked {
                     HStack {
                         Image(systemName: "lock.trianglebadge.exclamationmark")
                             .foregroundStyle(.orange)
@@ -93,6 +93,10 @@ struct AppShell: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Any tap while unlocked counts as activity for the auto-lock timer.
+                .simultaneousGesture(TapGesture().onEnded {
+                    if vm.isAdminUnlocked { resetAutoLockTimer() }
+                })
             }
             .animation(.easeInOut(duration: 0.2), value: showingLockWarning)
             .navigationTitle(section == .admin ? section.title : "")
@@ -108,14 +112,15 @@ struct AppShell: View {
             }
         }
         .onChange(of: section) { _, newSection in
-            if newSection == .admin && vm.isAdminUnlocked {
+            // Going back to the register always locks Admin.
+            if newSection == .register {
+                vm.lockAdmin()
+            } else if vm.isAdminUnlocked {
                 resetAutoLockTimer()
-            } else if newSection != .admin {
-                stopAutoLockTimers()
             }
         }
         .onChange(of: vm.autoLockTimeout) { _, _ in
-            if section == .admin && vm.isAdminUnlocked {
+            if vm.isAdminUnlocked {
                 resetAutoLockTimer()
             }
         }
@@ -158,7 +163,7 @@ struct AppShell: View {
                 showingLockWarning = false
             }
         }
-        if section == .admin && vm.isAdminUnlocked {
+        if vm.isAdminUnlocked {
             startInactivityTimer()
         }
     }

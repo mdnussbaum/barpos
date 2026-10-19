@@ -221,13 +221,17 @@ final class InventoryVM: ObservableObject {
 
         if disposition == .sale, method == .cash, cashTendered < charged { return nil }
 
-        let snapshots: [LineSnapshot] = ticket.lines.map { line in
-            LineSnapshot(
+        let snapshots: [LineSnapshot] = ticket.lines.map { line -> LineSnapshot in
+            var snap = LineSnapshot(
                 productName: line.displayName,  // Use displayName which includes variant info
                 qty: line.qty,
                 unitPrice: line.unitPrice,  // Use unitPrice which handles variant pricing
                 lineTotal: line.lineTotal
             )
+            snap.productID = line.product.id
+            snap.categoryRaw = line.product.category.rawValue
+            snap.unitCost = unitCost(for: line)
+            return snap
         }
 
         let actualTendered: Decimal = (method == .cash) ? cashTendered : 0
@@ -261,14 +265,6 @@ final class InventoryVM: ObservableObject {
                let cocktail = findCocktailByID(recipeID) {
                 deductCocktailInventory(for: cocktail, quantity: line.qty)
                 print("🍹 Deducted ingredients for approved cocktail: \(line.product.name)")
-            }
-            // Check if this is a pending custom cocktail (with star)
-            else if line.product.name.hasSuffix(" ⭐") {
-                let productNameWithoutStar = line.product.name.replacingOccurrences(of: " ⭐", with: "")
-                if let cocktail = currentBartenderCocktails().first(where: { $0.name == productNameWithoutStar }) {
-                    deductCocktailInventory(for: cocktail, quantity: line.qty)
-                    print("🍹 Deducted ingredients for pending cocktail: \(line.product.name)")
-                }
             }
             // Regular product
             else {
@@ -335,6 +331,29 @@ final class InventoryVM: ObservableObject {
 
         flushSave()
         return recovery
+    }
+
+    /// Cost of ONE of this line at today's catalog cost (nil if unknown). Stored on the sale.
+    private func unitCost(for line: OrderLine) -> Decimal? {
+        // Cocktails (approved or pending): sum of ingredient pour costs
+        if let recipeID = line.product.recipeID, let cocktail = findCocktailByID(recipeID) {
+            var total: Decimal = 0
+            for ingredient in cocktail.ingredients {
+                guard let current = products.first(where: { $0.id == ingredient.defaultProduct.id }),
+                      let pour = current.costPerServing else { return nil }
+                total += pour * ingredient.servings
+            }
+            return total
+        }
+        guard let current = products.first(where: { $0.id == line.product.id }) else { return nil }
+        if let variant = line.selectedVariant {
+            // Size variants are measured in oz: cost per oz × size
+            guard let cost = current.cost,
+                  let ozPerPurchaseUnit = current.conversionFactor(from: current.unit, to: .oz),
+                  ozPerPurchaseUnit > 0 else { return nil }
+            return cost / ozPerPurchaseUnit * variant.sizeOz
+        }
+        return current.costPerServing
     }
 
     /// Deduct inventory when product is sold
@@ -819,7 +838,7 @@ final class InventoryVM: ObservableObject {
     }
 
     // Approve a cocktail - creates a real product
-    func approveCocktail(_ cocktail: CustomCocktail, approvedBy: UUID) {
+    func approveCocktail(_ cocktail: CustomCocktail, approvedBy: UUID?) {
         // Create a real product from the recipe with recipeID link
         var newProduct = Product(
             name: cocktail.name,

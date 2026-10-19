@@ -611,11 +611,13 @@ struct RegisterView: View {
     private func refreshVisibleProducts() {
         let regularProducts = vm.sortedProductsForCurrentBartender(category: selectedCategory)
         let cocktails = vm.currentBartenderCocktails().map { cocktail in
+            // recipeID links the line to its recipe so closing the tab deducts the ingredients
             Product(
                 id: cocktail.id,
                 name: cocktail.name + " ⭐",
                 category: cocktail.category,
-                price: cocktail.basePrice
+                price: cocktail.basePrice,
+                recipeID: cocktail.id
             )
         }
         cachedVisibleProducts = cocktails + regularProducts

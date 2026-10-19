@@ -7,6 +7,14 @@ public struct LineSnapshot: Codable, Hashable, Identifiable {
     public let unitPrice: Decimal
     public let lineTotal: Decimal
 
+    // Added Oct 2026. Optional so older history still loads.
+    /// The catalog product sold (survives renames).
+    public var productID: UUID? = nil
+    /// ProductCategory raw value at time of sale (e.g. "beer").
+    public var categoryRaw: String? = nil
+    /// Cost of ONE unit at the time of sale, so past pour-cost % never changes.
+    public var unitCost: Decimal? = nil
+
     public init(
         id: UUID = UUID(),
         productName: String,

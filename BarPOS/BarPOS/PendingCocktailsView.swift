@@ -152,8 +152,8 @@ struct CocktailReviewSheet: View {
     }
 
     private func approveCocktail() {
-        guard let adminID = vm.currentShift?.openedBy?.id else { return }
-        vm.approveCocktail(cocktail, approvedBy: adminID)
+        // Approval is done in Admin with the manager PIN — it isn't tied to whoever is on shift.
+        vm.approveCocktail(cocktail, approvedBy: nil)
         dismiss()
     }
 

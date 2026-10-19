@@ -149,6 +149,15 @@ final class InventoryVM: ObservableObject {
     /// Products already logged this session as "could not deduct" (avoids flooding the audit log).
     private var productsWarnedMissingConversion: Set<UUID> = []
 
+    // MARK: - Product import waiting for review
+    struct PendingProductImport {
+        let csvData: String
+        let result: CSVImporter.ImportResult
+        let changes: [String]
+    }
+    /// Set when products_import.csv is found. Nothing changes until it is applied in Admin → Backups.
+    @Published var pendingProductImport: PendingProductImport? = nil
+
     // MARK: - Init
     init() {
         loadState()
@@ -1179,11 +1188,27 @@ final class InventoryVM: ObservableObject {
             return nil
         }.value
         guard let csvData else { return nil }
-        let (newProducts, result) = CSVImporter.importProducts(from: csvData, existingProducts: products)
-        products = newProducts
+        // Preview only — nothing is applied until Admin reviews it.
+        let (preview, result) = CSVImporter.importProducts(from: csvData, existingProducts: products)
+        let changes = CSVImporter.describeChanges(from: products, to: preview)
+        pendingProductImport = PendingProductImport(csvData: csvData, result: result, changes: changes)
+        return "products_import.csv is ready to review: \(changes.count) change(s), \(result.errors.count) problem(s). Review it in Admin → Backups."
+    }
+
+    /// Applies the waiting import against the CURRENT catalog (so sales since the preview aren't undone).
+    func applyPendingProductImport() {
+        guard let pending = pendingProductImport else { return }
+        let (updated, _) = CSVImporter.importProducts(from: pending.csvData, existingProducts: products)
+        products = updated
         flushSave()
         FileManagerHelper.markImportProcessed()
-        return "Imported \(result.created) new, updated \(result.updated) products from iCloud."
+        pendingProductImport = nil
+    }
+
+    /// Renames the file to products_import.processed.csv without applying it.
+    func discardPendingProductImport() {
+        FileManagerHelper.markImportProcessed()
+        pendingProductImport = nil
     }
 
     @discardableResult

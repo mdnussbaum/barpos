@@ -125,6 +125,8 @@ struct CSVImporter {
         if let unitStr = rowData["unit"], !unitStr.isEmpty {
             if let unit = UnitOfMeasure.allCases.first(where: { $0.rawValue.lowercased() == unitStr.lowercased() }) {
                 product.unit = unit
+            } else {
+                errors.append("Line \(lineNumber): Invalid unit '\(unitStr)' (row kept its old unit)")
             }
         }
         
@@ -137,12 +139,23 @@ struct CSVImporter {
         if let servingUnitStr = rowData["serving_unit"], !servingUnitStr.isEmpty {
             if let unit = UnitOfMeasure.allCases.first(where: { $0.rawValue.lowercased() == servingUnitStr.lowercased() }) {
                 product.servingUnit = unit
+            } else {
+                errors.append("Line \(lineNumber): Invalid serving_unit '\(servingUnitStr)' (row kept its old serving unit)")
             }
         }
         
         // Case Size
         if let caseSizeStr = rowData["case_size"], !caseSizeStr.isEmpty {
             product.caseSize = Int(caseSizeStr)
+        }
+
+        // Keg size in oz: 661 = 1/6 barrel, 992 = 1/4 barrel, 1984 = 1/2 barrel
+        if let kegStr = rowData["keg_size_oz"], !kegStr.isEmpty {
+            if let oz = Int(kegStr), oz > 0 {
+                product.kegSizeOz = oz
+            } else {
+                errors.append("Line \(lineNumber): Invalid keg_size_oz '\(kegStr)'")
+            }
         }
         
         // Tier
@@ -224,6 +237,40 @@ struct CSVImporter {
         }
     }
     
+    // MARK: - Describe changes (for the import review screen)
+    /// One readable line per product the import would add or change. Unchanged rows are left out.
+    static func describeChanges(from old: [Product], to new: [Product]) -> [String] {
+        let oldByID = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var lines: [String] = []
+        for p in new {
+            guard let before = oldByID[p.id] else {
+                lines.append("NEW  \(p.name) — \(p.category.displayName), \(p.price.currencyString()), unit \(p.unit.displayName)")
+                continue
+            }
+            guard before != p else { continue }
+            var parts: [String] = []
+            func note(_ label: String, _ a: String, _ b: String) {
+                if a != b { parts.append("\(label) \(a) → \(b)") }
+            }
+            note("category", before.category.displayName, p.category.displayName)
+            note("price", before.price.currencyString(), p.price.currencyString())
+            note("cost", before.cost?.currencyString() ?? "—", p.cost?.currencyString() ?? "—")
+            note("unit", before.unit.displayName, p.unit.displayName)
+            note("serving",
+                 "\(before.servingSize?.plainString() ?? "—") \(before.servingUnit?.displayName ?? "")",
+                 "\(p.servingSize?.plainString() ?? "—") \(p.servingUnit?.displayName ?? "")")
+            note("case size", before.caseSize.map { String($0) } ?? "—", p.caseSize.map { String($0) } ?? "—")
+            note("keg oz", before.kegSizeOz.map { String($0) } ?? "—", p.kegSizeOz.map { String($0) } ?? "—")
+            note("stock", before.stockQuantity?.plainString() ?? "—", p.stockQuantity?.plainString() ?? "—")
+            note("par", before.parLevel?.plainString() ?? "—", p.parLevel?.plainString() ?? "—")
+            if before.isHidden != p.isHidden { parts.append(p.isHidden ? "hidden" : "unhidden") }
+            if before.is86d != p.is86d { parts.append(p.is86d ? "86'd" : "un-86'd") }
+            if parts.isEmpty { parts.append("other fields changed") }
+            lines.append("\(p.name): " + parts.joined(separator: ", "))
+        }
+        return lines
+    }
+
     // MARK: - Parse CSV Row
     private static func parseCSVRow(_ row: String) -> [String] {
         var values: [String] = []
@@ -267,7 +314,8 @@ struct CSVImporter {
             "hidden",
             "86d",
             "can_be_ingredient",
-            "size_variants"
+            "size_variants",
+            "keg_size_oz"
         ]
         
         let examples = [
@@ -289,6 +337,7 @@ struct CSVImporter {
                 "false",
                 "false",
                 "false",
+                "",
                 ""
             ],
             [
@@ -309,7 +358,8 @@ struct CSVImporter {
                 "false",
                 "false",
                 "false",
-                "Short:16:3.00|Tall:22:3.50"
+                "Short:16:3.00|Tall:22:3.50",
+                "1984"
             ],
             [
                 "Well Vodka",
@@ -329,6 +379,7 @@ struct CSVImporter {
                 "false",
                 "false",
                 "true",
+                "",
                 ""
             ]
         ]
@@ -392,7 +443,8 @@ struct CSVImporter {
             "hidden",
             "86d",
             "can_be_ingredient",
-            "size_variants"
+            "size_variants",
+            "keg_size_oz"
         ]
         
         var csv = headers.joined(separator: ",") + "\n"
@@ -425,9 +477,12 @@ struct CSVImporter {
                 sizeVariants = ""
             }
 
+            let kegSizeOz = product.kegSizeOz.map { "\($0)" } ?? ""
+
             let row = [
                 name, category, price, cost, stock, par, unit,
-                caseSize, servingSize, servingUnit, tier, gunItem, supplier, sku, hidden, is86d, canBeIngredient, sizeVariants
+                caseSize, servingSize, servingUnit, tier, gunItem, supplier, sku, hidden, is86d, canBeIngredient, sizeVariants,
+                kegSizeOz
             ]
     
             // Escape commas in values

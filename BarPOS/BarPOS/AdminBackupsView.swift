@@ -94,6 +94,16 @@ struct AdminBackupsView: View {
             }
 
             Section {
+                if let pending = vm.pendingProductImport {
+                    NavigationLink {
+                        ProductImportReviewView()
+                            .environmentObject(vm)
+                    } label: {
+                        Label("Review Waiting Import (\(pending.changes.count) changes)",
+                              systemImage: "doc.text.magnifyingglass")
+                    }
+                }
+
                 Button {
                     Task {
                         if let message = await vm.checkAndApplyCloudProductImport() {
@@ -108,7 +118,7 @@ struct AdminBackupsView: View {
             } header: {
                 Text("iCloud Auto-Import")
             } footer: {
-                Text("Drop a file named \"products_import.csv\" into iCloud Drive → BarPOS Reports. The app checks automatically on launch.")
+                Text("Drop a file named \"products_import.csv\" into iCloud Drive → BarPOS Reports. The app checks on launch and waits for you to review and apply it here.")
                     .font(.caption)
             }
 

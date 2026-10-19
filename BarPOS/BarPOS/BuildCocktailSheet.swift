@@ -63,8 +63,7 @@ struct BuildCocktailSheet: View {
                     HStack {
                         Text("Sale Price")
                         Spacer()
-                        TextField("0.00", text: $customPriceString)
-                            .keyboardType(.decimalPad)
+                        NumberPadField("0.00", text: $customPriceString)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 100)
                     }
@@ -178,8 +177,7 @@ struct AddIngredientSheet: View {
                         HStack {
                             Text("Amount")
                             Spacer()
-                            TextField("1.0", text: $servingsString)
-                                .keyboardType(.decimalPad)
+                            NumberPadField("1.0", text: $servingsString)
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 80)
                                 .onChange(of: servingsString) { _, newValue in

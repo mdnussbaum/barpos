@@ -60,8 +60,7 @@ struct PrinterSettingsView: View {
                 HStack {
                     Text("Printer address")
                     Spacer()
-                    TextField("192.168.1.76", text: $manualIP)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("192.168.1.76", text: $manualIP)
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
                 }

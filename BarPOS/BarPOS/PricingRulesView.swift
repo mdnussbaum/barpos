@@ -19,8 +19,7 @@ struct PricingRulesView: View {
                 HStack {
                     Text("Liquor pour size")
                     Spacer()
-                    TextField("1.125", text: $liquorPourString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("1.125", text: $liquorPourString)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 80)
                         .onChange(of: liquorPourString) { _, new in
@@ -35,8 +34,7 @@ struct PricingRulesView: View {
                 HStack {
                     Text("Beer serving size")
                     Spacer()
-                    TextField("1.0", text: $beerServingString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("1.0", text: $beerServingString)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 80)
                         .onChange(of: beerServingString) { _, new in
@@ -71,8 +69,7 @@ struct PricingRulesView: View {
                     Spacer()
                     Text("$")
                         .foregroundStyle(.secondary)
-                    TextField("30.00", text: $kegDepositString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("30.00", text: $kegDepositString)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 80)
                         .onChange(of: kegDepositString) { _, new in
@@ -87,8 +84,7 @@ struct PricingRulesView: View {
                     Spacer()
                     Text("$")
                         .foregroundStyle(.secondary)
-                    TextField("0.50", text: $roundingString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("0.50", text: $roundingString)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 80)
                         .onChange(of: roundingString) { _, new in
@@ -132,8 +128,7 @@ struct PricingRulesView: View {
         HStack {
             Text(label)
             Spacer()
-            TextField("33", text: text)
-                .keyboardType(.decimalPad)
+            NumberPadField("33", text: text)
                 .multilineTextAlignment(.trailing)
                 .frame(width: 80)
                 .onChange(of: text.wrappedValue) { _, new in

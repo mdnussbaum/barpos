@@ -126,16 +126,14 @@ struct AddBartenderSheet: View {
             }
 
             Section("PIN (4-8 digits)") {
-                SecureField("PIN", text: $pin)
-                    .keyboardType(.numberPad)
+                NumberPadField("PIN", text: $pin, allowsDecimal: false, isSecure: true)
                     .toolbar {
                         ToolbarItemGroup(placement: .keyboard) {
                             Spacer()
                             Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
                         }
                     }
-                SecureField("Confirm PIN", text: $confirmPin)
-                    .keyboardType(.numberPad)
+                NumberPadField("Confirm PIN", text: $confirmPin, allowsDecimal: false, isSecure: true)
 
                 if !pinError.isEmpty {
                     Text(pinError)
@@ -189,16 +187,14 @@ struct EditBartenderSheet: View {
             }
 
             Section("Change PIN (Optional)") {
-                SecureField("New PIN (4-8 digits)", text: $pin)
-                    .keyboardType(.numberPad)
+                NumberPadField("New PIN (4-8 digits)", text: $pin, allowsDecimal: false, isSecure: true)
                     .toolbar {
                         ToolbarItemGroup(placement: .keyboard) {
                             Spacer()
                             Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
                         }
                     }
-                SecureField("Confirm New PIN", text: $confirmPin)
-                    .keyboardType(.numberPad)
+                NumberPadField("Confirm New PIN", text: $confirmPin, allowsDecimal: false, isSecure: true)
 
                 Text("Leave blank to keep current PIN")
                     .font(.caption)

@@ -360,8 +360,7 @@ struct StockAdjustmentSheet: View {
                 }
 
                 Section {
-                    TextField("Amount", text: $amount)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("Amount", text: $amount)
                 } header: {
                     Text(isAdding ? "Add Stock" : "Remove Stock")
                 } footer: {
@@ -460,8 +459,7 @@ struct InventoryAdjustmentSheet: View {
 
                 // Section 2: Physical Count
                 Section {
-                    TextField("New count", text: $newCountString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("New count", text: $newCountString)
                         .focused($isCountFieldFocused)
 
                     if variance != nil {

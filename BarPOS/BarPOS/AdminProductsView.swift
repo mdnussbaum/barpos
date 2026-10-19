@@ -397,16 +397,14 @@ struct ProductEditSheet: View {
                 HStack {
                     Text("Sell Price")
                     Spacer()
-                    TextField("0.00", text: $priceString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("0.00", text: $priceString)
                         .multilineTextAlignment(.trailing)
                 }
                 
                 HStack {
                     Text("Happy Hour Price")
                     Spacer()
-                    TextField("Optional", text: $happyHourPriceString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("Optional", text: $happyHourPriceString)
                         .multilineTextAlignment(.trailing)
                 }
                 .foregroundStyle(happyHourPriceString.isEmpty ? .secondary : .primary)
@@ -414,8 +412,7 @@ struct ProductEditSheet: View {
                 HStack {
                     Text("Cost")
                     Spacer()
-                    TextField("0.00", text: $costString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("0.00", text: $costString)
                         .multilineTextAlignment(.trailing)
                 }
 
@@ -533,8 +530,7 @@ struct ProductEditSheet: View {
                 HStack {
                     Text("Case Size")
                     Spacer()
-                    TextField("24", text: $caseSizeString)
-                        .keyboardType(.numberPad)
+                    NumberPadField("24", text: $caseSizeString, allowsDecimal: false)
                         .multilineTextAlignment(.trailing)
                         .onChange(of: caseSizeString) { _, _ in
                             updateStockFromCases()
@@ -549,8 +545,7 @@ struct ProductEditSheet: View {
                     HStack {
                         Text("Cases")
                         Spacer()
-                        TextField("0", text: $casesString)
-                            .keyboardType(.numberPad)
+                        NumberPadField("0", text: $casesString, allowsDecimal: false)
                             .multilineTextAlignment(.trailing)
                             .onChange(of: casesString) { _, _ in
                                 updateStockFromCases()
@@ -562,8 +557,7 @@ struct ProductEditSheet: View {
                     HStack {
                         Text("Extra Bottles")
                         Spacer()
-                        TextField("0", text: $extraBottlesString)
-                            .keyboardType(.numberPad)
+                        NumberPadField("0", text: $extraBottlesString, allowsDecimal: false)
                             .multilineTextAlignment(.trailing)
                             .onChange(of: extraBottlesString) { _, _ in
                                 updateStockFromCases()
@@ -584,8 +578,7 @@ struct ProductEditSheet: View {
                     HStack {
                         Text("Current Stock")
                         Spacer()
-                        TextField("0", text: $stockString)
-                            .keyboardType(.decimalPad)
+                        NumberPadField("0", text: $stockString)
                             .multilineTextAlignment(.trailing)
                         Text(draft.unit.displayName)
                             .foregroundStyle(.secondary)
@@ -595,8 +588,7 @@ struct ProductEditSheet: View {
                 HStack {
                     Text("Par Level")
                     Spacer()
-                    TextField("0", text: $parString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("0", text: $parString)
                         .multilineTextAlignment(.trailing)
                     Text(draft.unit.displayName)
                         .foregroundStyle(.secondary)
@@ -619,8 +611,7 @@ struct ProductEditSheet: View {
                 HStack {
                     Text("Serving Size")
                     Spacer()
-                    TextField("0", text: $servingSizeString)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("0", text: $servingSizeString)
                         .multilineTextAlignment(.trailing)
                     Text((draft.servingUnit ?? draft.unit).displayName)
                         .foregroundStyle(.secondary)
@@ -1061,16 +1052,14 @@ struct AddSizeVariantSheet: View {
                     HStack {
                         Text("Size (oz)")
                         Spacer()
-                        TextField("16", text: $sizeOzString)
-                            .keyboardType(.decimalPad)
+                        NumberPadField("16", text: $sizeOzString)
                             .multilineTextAlignment(.trailing)
                     }
                     
                     HStack {
                         Text("Price")
                         Spacer()
-                        TextField("0.00", text: $priceString)
-                            .keyboardType(.decimalPad)
+                        NumberPadField("0.00", text: $priceString)
                             .multilineTextAlignment(.trailing)
                     }
                     
@@ -1142,16 +1131,14 @@ struct EditSizeVariantSheet: View {
                     HStack {
                         Text("Size (oz)")
                         Spacer()
-                        TextField("16", text: $sizeOzString)
-                            .keyboardType(.decimalPad)
+                        NumberPadField("16", text: $sizeOzString)
                             .multilineTextAlignment(.trailing)
                     }
                     
                     HStack {
                         Text("Price")
                         Spacer()
-                        TextField("0.00", text: $priceString)
-                            .keyboardType(.decimalPad)
+                        NumberPadField("0.00", text: $priceString)
                             .multilineTextAlignment(.trailing)
                     }
                     

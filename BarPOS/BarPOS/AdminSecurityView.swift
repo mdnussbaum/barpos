@@ -17,11 +17,9 @@ struct AdminSecurityView: View {
             // MARK: - Manager PIN
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    SecureField("New PIN (4–8 digits)", text: $newPIN)
-                        .keyboardType(.numberPad)
+                    NumberPadField("New PIN (4–8 digits)", text: $newPIN, allowsDecimal: false, isSecure: true)
                         .focused($newPINFocused)
-                    SecureField("Confirm PIN", text: $confirmPIN)
-                        .keyboardType(.numberPad)
+                    NumberPadField("Confirm PIN", text: $confirmPIN, allowsDecimal: false, isSecure: true)
 
                     if !pinError.isEmpty {
                         Text(pinError)
@@ -74,8 +72,7 @@ struct AdminSecurityView: View {
                 HStack {
                     Text("Sales Tax Rate")
                     Spacer()
-                    TextField("8.0", text: $taxRateText)
-                        .keyboardType(.decimalPad)
+                    NumberPadField("8.0", text: $taxRateText)
                         .multilineTextAlignment(.trailing)
                         .frame(width: 80)
                         .onChange(of: taxRateText) { _, newValue in

@@ -137,7 +137,15 @@ final class InventoryVM: ObservableObject {
     // Drives sheets
     @Published var lastCloseResult: CloseResult? = nil
     @Published var lastShiftReport: ShiftReport? = nil
-    
+
+    // MARK: - Storage safety
+    /// Set when saved data exists but could not be read. Shown as a banner; saving is paused.
+    @Published var storageLoadError: String? = nil
+    /// When true, nothing is written to state.json (protects the unreadable file from being overwritten).
+    private(set) var persistenceBlocked = false
+    /// True when history.jsonl had lines this build could not read; the file must not be rewritten.
+    private(set) var historyHasUnreadableLines = false
+
     // MARK: - Init
     init() {
         loadState()
@@ -305,15 +313,7 @@ final class InventoryVM: ObservableObject {
 
         closedTabs.insert(recovery, at: 0)
         allClosedTabs.insert(recovery, at: 0)
-        saveQueue.async { [historyURL, allClosedTabs] in
-            let tmp = historyURL.appendingPathExtension("tmp")
-            try? FileManager.default.removeItem(at: tmp)
-            for r in allClosedTabs.reversed() {
-                try? Persistence.appendJSONL(r, to: tmp)
-            }
-            try? FileManager.default.removeItem(at: historyURL)
-            try? FileManager.default.moveItem(at: tmp, to: historyURL)
-        }
+        rewriteHistoryFile(fallbackAppend: recovery)
         recordCloseIntoShift(recovery)
 
         flushSave()
@@ -935,8 +935,32 @@ final class InventoryVM: ObservableObject {
             }
     }
 
+    /// Rewrites history.jsonl from allClosedTabs (oldest first).
+    /// Refuses when the file had unreadable lines, unless `force` (backup restore) —
+    /// in that case `fallbackAppend` (the new record) is appended so it is still saved.
+    func rewriteHistoryFile(force: Bool = false, fallbackAppend: CloseResult? = nil) {
+        guard force || !historyHasUnreadableLines else {
+            print("⚠️ history.jsonl rewrite skipped: file has unreadable lines")
+            if let record = fallbackAppend {
+                saveQueue.async { [historyURL] in
+                    try? Persistence.appendJSONL(record, to: historyURL)
+                }
+            }
+            return
+        }
+        saveQueue.async { [historyURL, allClosedTabs] in
+            let tmp = historyURL.appendingPathExtension("tmp")
+            try? FileManager.default.removeItem(at: tmp)
+            for r in allClosedTabs.reversed() {
+                try? Persistence.appendJSONL(r, to: tmp)
+            }
+            try? FileManager.default.removeItem(at: historyURL)
+            try? FileManager.default.moveItem(at: tmp, to: historyURL)
+        }
+    }
+
     func flushSave() {
-        guard pendingSave else { return }
+        guard pendingSave, !persistenceBlocked else { return }
         pendingSave = false
         let snapshot = PersistedState(
             products: products,
@@ -1033,32 +1057,33 @@ final class InventoryVM: ObservableObject {
     }
     
     func loadState() {
-        do {
-            let s = try Persistence.loadJSON(from: stateURL, as: PersistedState.self)
-            applyState(s)
-            let fileHistory = Persistence.loadJSONL(from: historyURL, as: CloseResult.self)
-            if !fileHistory.isEmpty {
-                allClosedTabs = Array(fileHistory.reversed())
-            } else if !allClosedTabs.isEmpty {
-                saveQueue.async { [historyURL, allClosedTabs] in
-                    let tmp = historyURL.appendingPathExtension("tmp")
-                    try? FileManager.default.removeItem(at: tmp)
-                    for r in allClosedTabs.reversed() {
-                        try? Persistence.appendJSONL(r, to: tmp)
-                    }
-                    try? FileManager.default.removeItem(at: historyURL)
-                    try? FileManager.default.moveItem(at: tmp, to: historyURL)
-                }
+        if FileManager.default.fileExists(atPath: stateURL.path) {
+            do {
+                let s = try Persistence.loadJSON(from: stateURL, as: PersistedState.self)
+                applyState(s)
+                print("✅ State loaded from disk")
+            } catch {
+                // Saved data exists but can't be read. Do NOT fall back to an empty
+                // catalog and save over it — pause saving and keep a copy instead.
+                print("⚠️ loadState error:", error)
+                persistenceBlocked = true
+                let copyName = "state.unreadable-\(Int(Date().timeIntervalSince1970)).json"
+                try? FileManager.default.copyItem(at: stateURL, to: Persistence.fileURL(copyName))
+                storageLoadError = "Saved data could not be read, so saving is paused and nothing was overwritten. A copy was kept as \(copyName). Restore a backup in Admin → Backups before using the register."
             }
-            print("✅ State loaded from disk")
-        } catch {
-            print("⚠️ loadState error:", error)
-            ensureDefaultBartenders()
-            chipPriceOverrides = [.white: 3, .gray: 4, .black: 5]
-            products = []
-            productOrderByBartender = [:]
-            defaultProductOrdering = [:]
-            customCocktails = [:]
+        }
+
+        // Sales history is its own file — load it whether or not state.json loaded.
+        let history = Persistence.loadJSONLCounting(from: historyURL, as: CloseResult.self)
+        historyHasUnreadableLines = history.unreadable > 0
+        if history.unreadable > 0 {
+            print("⚠️ history.jsonl: \(history.unreadable) unreadable line(s); file will not be rewritten")
+        }
+        if !history.items.isEmpty {
+            allClosedTabs = Array(history.items.reversed())
+        } else if !allClosedTabs.isEmpty && !persistenceBlocked {
+            // Legacy: history only existed inside state.json — move it to history.jsonl.
+            rewriteHistoryFile()
         }
     }
     
@@ -1158,16 +1183,17 @@ final class InventoryVM: ObservableObject {
     func importBackup(from url: URL) -> Bool {
         do {
             let s = try Persistence.loadJSON(from: url, as: PersistedState.self)
+            let historyBeforeRestore = allClosedTabs
             applyState(s)
-            saveQueue.async { [historyURL, allClosedTabs] in
-                let tmp = historyURL.appendingPathExtension("tmp")
-                try? FileManager.default.removeItem(at: tmp)
-                for r in allClosedTabs.reversed() {
-                    try? Persistence.appendJSONL(r, to: tmp)
-                }
-                try? FileManager.default.removeItem(at: historyURL)
-                try? FileManager.default.moveItem(at: tmp, to: historyURL)
-            }
+            // Keep any sales on this iPad that are newer than the backup.
+            let idsInBackup = Set(allClosedTabs.map(\.id))
+            let notInBackup = historyBeforeRestore.filter { !idsInBackup.contains($0.id) }
+            allClosedTabs = (allClosedTabs + notInBackup).sorted { $0.closedAt > $1.closedAt }
+            // A successful restore replaces the unreadable data, so saving can resume.
+            persistenceBlocked = false
+            storageLoadError = nil
+            historyHasUnreadableLines = false
+            rewriteHistoryFile(force: true)
             saveState()
             return true
         } catch {

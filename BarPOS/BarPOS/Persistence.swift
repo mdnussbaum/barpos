@@ -57,6 +57,24 @@ enum Persistence {
         }
     }
 
+    /// Like loadJSONL, but also reports how many non-empty lines could not be decoded,
+    /// so callers never rewrite the file and silently drop those lines.
+    static func loadJSONLCounting<T: Decodable>(from url: URL, as type: T.Type) -> (items: [T], unreadable: Int) {
+        guard let raw = try? Data(contentsOf: url) else { return ([], 0) }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        var items: [T] = []
+        var unreadable = 0
+        for line in raw.split(separator: 0x0A) where !line.isEmpty {
+            if let item = try? dec.decode(T.self, from: Data(line)) {
+                items.append(item)
+            } else {
+                unreadable += 1
+            }
+        }
+        return (items, unreadable)
+    }
+
     static func loadJSONL<T: Decodable>(from url: URL, as type: T.Type) -> [T] {
         guard let raw = try? Data(contentsOf: url) else { return [] }
         let dec = JSONDecoder()

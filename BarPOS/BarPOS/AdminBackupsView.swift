@@ -145,14 +145,11 @@ struct AdminBackupsView: View {
     private func restore(from url: URL) {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let s = try Persistence.loadJSON(from: url, as: InventoryVM.PersistedState.self)
-            vm.applyState(s)   // apply everything, including products
-            vm.saveState()     // persist immediately
+        // importBackup keeps newer sales on this iPad and resumes saving if it was paused.
+        if vm.importBackup(from: url) {
             importStatus = "Import successful."
-        } catch {
-            importStatus = "Import failed: \(error.localizedDescription)"
-            print("❌ Import failed:", error)
+        } else {
+            importStatus = "Import failed: this file could not be read as a BarPOS backup."
         }
     }
     

@@ -32,6 +32,21 @@ struct AppShell: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // Storage problem banner (saving is paused until a backup is restored)
+                if let storageError = vm.storageLoadError {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.octagon.fill")
+                            .foregroundStyle(.white)
+                        Text(storageError)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal)
+                    .padding(.vertical, 10)
+                    .background(Color.red)
+                }
+
                 // Auto-lock warning banner
                 if showingLockWarning && section == .admin && vm.isAdminUnlocked {
                     HStack {

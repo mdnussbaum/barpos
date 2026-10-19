@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 enum MainSection: String, CaseIterable, Identifiable {
     case register, history, admin

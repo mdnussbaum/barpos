@@ -27,6 +27,19 @@ extension InventoryVM {
     }
 
     func decrementLine(lineID: UUID) {
+        // Every unit taken off a tab is logged, same as a full-line remove.
+        if let ticket = activeTab,
+           let line = ticket.lines.first(where: { $0.id == lineID }) {
+            let record = VoidRecord(
+                date: Date(),
+                bartenderName: currentShift?.openedBy?.name ?? "Unknown",
+                productName: line.displayName,
+                amount: line.unitPrice,
+                tabName: ticket.name
+            )
+            voidLog.insert(record, at: 0)
+            undoChipCount(for: line, units: 1)
+        }
         mutateActiveTicket { ticket in
             if let idx = ticket.lines.firstIndex(where: { $0.id == lineID }) {
                 var line = ticket.lines[idx]
@@ -52,9 +65,28 @@ extension InventoryVM {
                 tabName: ticket.name
             )
             voidLog.insert(record, at: 0)
+            undoChipCount(for: line, units: line.qty)
         }
         mutateActiveTicket { ticket in
             ticket.lines.removeAll { $0.id == lineID }
+        }
+    }
+
+    /// Chip lines use fixed product IDs (10000000-… = sold, 20000000-… = redeemed).
+    /// Taking one off a tab must undo the outstanding-chip count it changed.
+    private func undoChipCount(for line: OrderLine, units: Int) {
+        let id = line.product.id.uuidString
+        let type: ChipType
+        switch id.last {
+        case "1": type = .white
+        case "2": type = .gray
+        case "3": type = .black
+        default: return
+        }
+        if id.hasPrefix("10000000-0000-0000-0000-00000000000") {
+            chipsOutstandingByType[type] = max(0, chipsOutstandingByType[type, default: 0] - units)
+        } else if id.hasPrefix("20000000-0000-0000-0000-00000000000") {
+            chipsOutstandingByType[type, default: 0] += units
         }
     }
 }

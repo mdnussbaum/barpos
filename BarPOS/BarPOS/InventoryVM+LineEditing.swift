@@ -12,8 +12,10 @@ extension InventoryVM {
                 ticket.lines.append(line)
             } else {
                 // Without variant: stack same products as before
-                if let idx = ticket.lines.firstIndex(where: { 
-                    $0.product.id == product.id && $0.selectedVariant == nil 
+                // Only stack onto a line at the SAME price (happy hour can start/end mid-tab)
+                if let idx = ticket.lines.firstIndex(where: {
+                    $0.product.id == product.id && $0.selectedVariant == nil
+                        && $0.product.price == product.price
                 }) {
                     var line = ticket.lines[idx]
                     line.qty += 1

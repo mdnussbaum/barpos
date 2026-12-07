@@ -202,6 +202,7 @@ struct SizeVariant: Codable, Hashable, Identifiable {
     var sizeOz: Decimal           // 16 for Short, 22 for Tall
     var price: Decimal            // Price for this size
     var isDefault: Bool = false   // Which size shows first
+    var happyHourPrice: Decimal? = nil  // Optional HH price for this size (nil = regular price during HH)
 }
 
 // MARK: - Product

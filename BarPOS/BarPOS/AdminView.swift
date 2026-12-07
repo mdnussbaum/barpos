@@ -93,6 +93,13 @@ struct AdminView: View {
                         } label: {
                             Label("Pricing Rules", systemImage: "dollarsign.circle")
                         }
+
+                        // Happy hour schedule (this screen existed but had no link)
+                        NavigationLink {
+                            HappyHourSettingsView(vm: vm)
+                        } label: {
+                            Label("Happy Hour", systemImage: "party.popper")
+                        }
                     }
 
                     Section("Payments") {

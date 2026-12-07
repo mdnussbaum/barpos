@@ -207,7 +207,8 @@ struct CSVImporter {
             
             for (index, part) in variantParts.enumerated() {
                 let components = part.split(separator: ":")
-                guard components.count == 3 else {
+                // name:oz:price, optionally :happyHourPrice
+                guard components.count == 3 || components.count == 4 else {
                     errors.append("Line \(lineNumber): Invalid size variant format '\(part)'")
                     continue
                 }
@@ -222,12 +223,19 @@ struct CSVImporter {
                     continue
                 }
                 
-                let variant = SizeVariant(
+                var variant = SizeVariant(
                     name: name,
                     sizeOz: sizeOz,
                     price: price,
                     isDefault: index == 0  // First variant is default
                 )
+                if components.count == 4 {
+                    if let hh = Decimal(string: String(components[3]).replacingOccurrences(of: "$", with: "")) {
+                        variant.happyHourPrice = hh
+                    } else {
+                        errors.append("Line \(lineNumber): Invalid variant happy hour price '\(components[3])'")
+                    }
+                }
                 variants.append(variant)
             }
             
@@ -472,7 +480,10 @@ struct CSVImporter {
             // Size variants - format: "name:sizeOz:price|name:sizeOz:price"
             let sizeVariants: String
             if let variants = product.sizeVariants, !variants.isEmpty {
-                sizeVariants = variants.map { "\($0.name):\($0.sizeOz):\($0.price)" }.joined(separator: "|")
+                sizeVariants = variants.map { v in
+                    let hh = v.happyHourPrice.map { ":\($0)" } ?? ""
+                    return "\(v.name):\(v.sizeOz):\(v.price)\(hh)"
+                }.joined(separator: "|")
             } else {
                 sizeVariants = ""
             }

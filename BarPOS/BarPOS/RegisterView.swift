@@ -659,14 +659,15 @@ struct RegisterView: View {
     private func displayPrice(for product: Product) -> String {
         let isHH = vm.isHappyHourActive()
         
-        // Handle size variants
+        // Handle size variants (each size can have its own happy hour price)
         if let variants = product.sizeVariants, !variants.isEmpty {
-            let prices = variants.map { $0.price }
+            let prices = variants.map { isHH ? ($0.happyHourPrice ?? $0.price) : $0.price }
+            let hhShowing = isHH && variants.contains { $0.happyHourPrice != nil }
             if let minPrice = prices.min(), let maxPrice = prices.max(), minPrice != maxPrice {
                 let display = "\(minPrice.currencyString()) - \(maxPrice.currencyString())"
-                return isHH && product.happyHourPrice != nil ? display + " 🎉" : display
+                return hhShowing ? display + " 🎉" : display
             } else if let firstPrice = prices.first {
-                return isHH && product.happyHourPrice != nil ? firstPrice.currencyString() + " 🎉" : firstPrice.currencyString()
+                return hhShowing ? firstPrice.currencyString() + " 🎉" : firstPrice.currencyString()
             }
         }
         
@@ -689,6 +690,14 @@ struct RegisterView: View {
         var effectiveProduct = product
         if vm.isHappyHourActive(), let hhPrice = product.happyHourPrice {
             effectiveProduct.price = hhPrice
+        }
+        // Size variants (e.g. draft Short/Tall) use their own happy hour price
+        if vm.isHappyHourActive(), let variants = effectiveProduct.sizeVariants {
+            effectiveProduct.sizeVariants = variants.map { variant in
+                var sized = variant
+                if let hh = variant.happyHourPrice { sized.price = hh }
+                return sized
+            }
         }
         
         if let variants = effectiveProduct.sizeVariants, !variants.isEmpty {

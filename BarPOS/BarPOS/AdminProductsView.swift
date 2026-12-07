@@ -684,7 +684,7 @@ struct ProductEditSheet: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(variant.name)
                                         .font(.headline)
-                                    Text("\(variant.sizeOz.plainString()) oz • \(variant.price.currencyString())")
+                                    Text("\(variant.sizeOz.plainString()) oz • \(variant.price.currencyString())\(variant.happyHourPrice.map { " • HH \($0.currencyString())" } ?? "")")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -1041,6 +1041,7 @@ struct AddSizeVariantSheet: View {
     @State private var sizeOzString: String = ""
     @State private var priceString: String = ""
     @State private var isDefault: Bool = false
+    @State private var hhPriceString: String = ""
     
     var body: some View {
         NavigationStack {
@@ -1060,6 +1061,13 @@ struct AddSizeVariantSheet: View {
                         Text("Price")
                         Spacer()
                         NumberPadField("0.00", text: $priceString)
+                            .multilineTextAlignment(.trailing)
+                    }
+
+                    HStack {
+                        Text("Happy Hour Price")
+                        Spacer()
+                        NumberPadField("Optional", text: $hhPriceString)
                             .multilineTextAlignment(.trailing)
                     }
                     
@@ -1099,12 +1107,13 @@ struct AddSizeVariantSheet: View {
             return
         }
         
-        let variant = SizeVariant(
+        var variant = SizeVariant(
             name: name.trimmingCharacters(in: .whitespaces),
             sizeOz: sizeOz,
             price: price,
             isDefault: isDefault
         )
+        variant.happyHourPrice = Decimal(string: hhPriceString.replacingOccurrences(of: ",", with: "."))
         
         onSave(variant)
     }
@@ -1120,6 +1129,7 @@ struct EditSizeVariantSheet: View {
     @State private var sizeOzString: String = ""
     @State private var priceString: String = ""
     @State private var isDefault: Bool = false
+    @State private var hhPriceString: String = ""
     
     var body: some View {
         NavigationStack {
@@ -1139,6 +1149,13 @@ struct EditSizeVariantSheet: View {
                         Text("Price")
                         Spacer()
                         NumberPadField("0.00", text: $priceString)
+                            .multilineTextAlignment(.trailing)
+                    }
+
+                    HStack {
+                        Text("Happy Hour Price")
+                        Spacer()
+                        NumberPadField("Optional", text: $hhPriceString)
                             .multilineTextAlignment(.trailing)
                     }
                     
@@ -1179,6 +1196,7 @@ struct EditSizeVariantSheet: View {
         name = variant.name
         sizeOzString = variant.sizeOz.plainString()
         priceString = variant.price.currencyEditingString()
+        hhPriceString = variant.happyHourPrice?.currencyEditingString() ?? ""
         isDefault = variant.isDefault
     }
     
@@ -1192,6 +1210,7 @@ struct EditSizeVariantSheet: View {
         updated.name = name.trimmingCharacters(in: .whitespaces)
         updated.sizeOz = sizeOz
         updated.price = price
+        updated.happyHourPrice = Decimal(string: hhPriceString.replacingOccurrences(of: ",", with: "."))
         updated.isDefault = isDefault
         
         onSave(updated)
